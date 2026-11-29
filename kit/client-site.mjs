@@ -23,6 +23,10 @@ import { normalizeIntake } from './lib/intake.mjs';
 import { finishSite } from './lib/finish.mjs';
 import { serve, pagesOf } from './lib/serve.mjs';
 import { crossCheckPlans } from './lib/plans.mjs';
+import { LIBRARY_DIR, TRADES } from './lib/trades.mjs';
+import { buildTradePages } from './lib/trade-pages.mjs';
+import { buildSpanishPages, linkEnglishHome, linkPrivacy, SPANISH_KIT_DIR, spanishKitAvailable } from './lib/spanish.mjs';
+import { readShell, KIT_CSS } from './lib/shell.mjs';
 
 const KIT = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(KIT, '..');
@@ -99,6 +103,35 @@ if (facts.photos.length) {
   h = h.replace(/(<section id="gallery"[\s\S]*?<div class="section-head">\s*<h2[^>]*>[^<]*<\/h2>\s*)<p>[\s\S]*?<\/p>/, '$1<p>Recent work.</p>');
   fs.writeFileSync(idx, h);
 }
+// 2b. six-trade library pages (#44) and the free /es/ Spanish pages (#45), in the home page's chrome.
+let tradeBuild = null; let esBuild = null;
+{
+  if (facts.libraryTrade && !fs.existsSync(path.join(LIBRARY_DIR, facts.libraryTrade, 'service-page.html'))) { console.error(`✗ trade page library not found at ${LIBRARY_DIR} (set TTA_TRADE_LIBRARY)`); process.exit(2); }
+  if (facts.spanish && !spanishKitAvailable()) { console.error(`✗ Spanish page kit not found at ${SPANISH_KIT_DIR} (set TTA_SPANISH_KIT)`); process.exit(2); }
+  const idx = path.join(site, 'index.html');
+  fs.appendFileSync(path.join(site, 'styles.css'), KIT_CSS);
+  let home = fs.readFileSync(idx, 'utf8');
+  if (facts.spanish) home = linkEnglishHome(home);
+  if (facts.libraryTrade) {
+    tradeBuild = buildTradePages(site, facts, readShell(home));
+    const hubHref = `${facts.libraryTrade}/`;
+    home = home.replace(/(<nav id="site-nav"[^>]*>\s*<a href="#services">[^<]*<\/a>)/, `$1\n        <a href="${hubHref}">${tradeBuild.label}</a>`);
+    home = home.replace(/(<section id="services"[\s\S]*?<div class="cards">[\s\S]*?\n\s*<\/div>)(\n\s*<\/div>\n\s*<\/section>)/, `$1\n        <p class="kit-actions"><a class="btn btn-accent" href="${hubHref}">More about our ${tradeBuild.label.toLowerCase()} work</a></p>$2`);
+    if (!home.includes(`href="${hubHref}"`)) { console.error('✗ could not link the home page to the trade page'); process.exit(2); }
+  }
+  fs.writeFileSync(idx, home);
+  if (facts.spanish) {
+    const homeLd = (() => { try { return JSON.parse((home.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1]); } catch { return null; } })();
+    esBuild = buildSpanishPages(site, facts, readShell(home), { hub: tradeBuild, homeLd });
+    const pp = path.join(site, 'privacy.html');
+    fs.writeFileSync(pp, linkPrivacy(fs.readFileSync(pp, 'utf8')));
+  }
+  for (const pg of fs.readdirSync(site, { recursive: true }).filter((x) => x.endsWith('.html'))) {
+    if (/\{\{\s*[A-Z_0-9]+\s*\}\}|\[TODO\]/i.test(fs.readFileSync(path.join(site, pg), 'utf8'))) { console.error(`✗ ${pg} still has a {{TOKEN}}; refusing to continue`); process.exit(2); }
+  }
+  if (tradeBuild) console.log(`✓ Trade library: ${tradeBuild.trade} (${tradeBuild.schemaType}) -> ${tradeBuild.pages.join(', ')}${tradeBuild.dropped.length ? ` (${tradeBuild.dropped.length} library lines left out by the copy rules)` : ''}`);
+  if (esBuild) console.log(`✓ Spanish: ${esBuild.pages.length} /es/ pages${esBuild.servicesTranslated ? '' : ' (service names in English: add services-list-es)'}`);
+}
 for (const pg of fs.readdirSync(site, { recursive: true }).filter((x) => x.endsWith('.html'))) {
   const h = fs.readFileSync(path.join(site, pg), 'utf8');
   if (!/<meta name="robots" content="noindex/.test(h)) { console.error(`✗ ${pg} is missing noindex; refusing to continue`); process.exit(2); }
@@ -107,7 +140,9 @@ for (const pg of fs.readdirSync(site, { recursive: true }).filter((x) => x.endsW
 const factsFile = path.join(outRoot, 'facts.json');
 const { photos, ...publicFacts } = facts;
 fs.writeFileSync(factsFile, JSON.stringify(publicFacts, null, 2));
-fs.writeFileSync(path.join(outRoot, 'kit-build.json'), JSON.stringify({ builtAt: new Date().toISOString(), intake: rel(intakePath), slug: facts.slug, trade: facts.trade, plan: facts.plan, planPrices: plans, pages: pagesOf(site), warnings, noindex: true }, null, 2));
+fs.writeFileSync(path.join(outRoot, 'kit-build.json'), JSON.stringify({ builtAt: new Date().toISOString(), intake: rel(intakePath), slug: facts.slug, trade: facts.trade, plan: facts.plan, planPrices: plans, pages: pagesOf(site), warnings, noindex: true,
+  tradeLibrary: tradeBuild ? { source: LIBRARY_DIR, ...tradeBuild } : { source: LIBRARY_DIR, trade: null, note: `"${facts.trade}" is not one of the six library trades (${Object.keys(TRADES).join(', ')}); home page only` },
+  spanish: esBuild ? { source: SPANISH_KIT_DIR, ...esBuild, humanReviewRequired: true, note: 'A fluent human Spanish reviewer must sign off before go-live; export-client refuses /es/ without --es-reviewed.' } : { enabled: false } }, null, 2));
 console.log(`✓ Built ${rel(site)} (${pagesOf(site).length} pages, noindex)`);
 if (values['skip-gates']) process.exit(0);
 
@@ -171,7 +206,7 @@ try {
     const r = await run('bash', [path.join(QA, 'lychee-check.sh'), origin], { env: { LYCHEE_REPORTS: path.join(outRoot, 'lychee') } });
     const lj = (() => { const d = path.join(outRoot, 'lychee'); if (!exists(d)) return null; const s = fs.readdirSync(d).sort().pop(); const sub = s && fs.readdirSync(path.join(d, s)).find((x) => fs.statSync(path.join(d, s, x)).isDirectory()); return sub ? readJson(path.join(d, s, sub, 'lychee.json')) : null; })();
     const lychee = [path.join(QA, 'bin/lychee'), 'lychee', path.join(process.env.HOME || '', '.local/bin/lychee')].find((x) => spawnSync(x, ['--version']).status === 0);
-    const off = lychee ? await run(lychee, ['--offline', '--no-progress', '--root-dir', site, '--include-fragments', '--format', 'json', '--output', path.join(outRoot, 'lychee-internal.json'), site]) : { code: 2 };
+    const off = lychee ? await run(lychee, ['--offline', '--no-progress', '--root-dir', site, '--index-files', 'index.html', '--include-fragments', '--format', 'json', '--output', path.join(outRoot, 'lychee-internal.json'), site]) : { code: 2 };
     const oj = readJson(path.join(outRoot, 'lychee-internal.json'));
     const ext = lj ? `${lj.total ?? '?'} links, ${lj.successful ?? '?'} ok, ${lj.errors ?? 0} errors, ${lj.excludes ?? 0} excluded` : `exit ${r.code}`;
     const int = oj ? `${oj.total ?? '?'} links, ${oj.errors ?? 0} errors` : 'not run';
@@ -188,12 +223,14 @@ const md = [
   `- Built: ${new Date().toLocaleString('en-US', { timeZone: 'America/Denver' })} MT from \`${rel(intakePath)}\``,
   `- Site folder: \`${rel(site)}\` (${pagesOf(site).length} pages, noindex meta + robots.txt + _headers X-Robots-Tag)`,
   `- Plan: ${facts.plan ? `${facts.plan.label} $${facts.plan.price}/mo (TTA records only, not on the site)` : 'none'}`,
+  `- Trade pages: ${tradeBuild ? `${tradeBuild.label} hub${facts.cityPages.length ? ` + ${facts.cityPages.length} city page(s)` : ''} from the trade page library (\`${tradeBuild.pages.join('`, `')}\`)` : `none ("${facts.trade}" is not a library trade)`}`,
+  `- Spanish: ${esBuild ? `${esBuild.pages.length} /es/ pages (hreflang pairs: ${esBuild.hreflangPairs.map((x) => `${x.es} <-> ${x.en}`).join(', ')})${esBuild.servicesTranslated ? '' : '; service names in English until services-list-es is supplied'}. **A fluent human Spanish reviewer must sign off before go-live.**` : 'off'}`,
   `- Result: **${allPass ? 'PASS, ready for preview review' : 'FAIL'}**`, '',
   '| Gate | Result | Detail | Report |', '|---|---|---|---|',
   ...results.map((r) => `| ${r.gate} | ${r.pass ? 'PASS' : 'FAIL'} | ${r.detail.replace(/\|/g, '/')} | ${r.report ? `\`${r.report}\`` : ''} |`),
   '', warnings.length ? `Intake warnings:\n${warnings.map((w) => `- ${w}`).join('\n')}\n` : '',
   plans.notes.length ? `Price notes:\n${plans.notes.map((w) => `- ${w}`).join('\n')}\n` : '',
-  'Go-live (48-hour path, after the owner approves the preview): `npm run export-client -- --site ' + rel(site) + ' --site-url https://<client-domain>` removes noindex and runs the pre-launch scan. Deploys follow docs/DEPLOY-CLOUDFLARE-PAGES.md on the client\'s own account.',
+  'Go-live (48-hour path, after the owner approves the preview): `npm run export-client -- --site ' + rel(site) + ' --trade ' + facts.trade + ' --site-url https://<client-domain>' + (esBuild ? ' --es-reviewed' : '') + '` removes noindex, makes canonical/hreflang/JSON-LD URLs absolute and runs the pre-launch scan' + (esBuild ? ' (pass --es-reviewed only after a fluent human Spanish reviewer signs off on /es/)' : '') + '. Deploys follow docs/DEPLOY-CLOUDFLARE-PAGES.md on the client\'s own account.',
 ].join('\n');
 fs.writeFileSync(path.join(outRoot, 'GATE-REPORT.md'), md + '\n');
 fs.writeFileSync(path.join(outRoot, 'gate-results.json'), JSON.stringify({ pass: allPass, results }, null, 2));

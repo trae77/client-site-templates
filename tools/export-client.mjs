@@ -15,8 +15,8 @@ import { parseArgs } from 'node:util';
 import { CLAIM_MARK } from './claim-bar.mjs';
 import { tradeOfFile, scanHtml, parseOverride } from './industry.mjs';
 
-const { values } = parseArgs({ options: { site: { type: 'string' }, out: { type: 'string' }, 'site-url': { type: 'string' }, trade: { type: 'string' }, 'allow-feature': { type: 'string' }, 'allow-reason': { type: 'string' }, force: { type: 'boolean', default: false }, 'sms-addon': { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' } } });
-if (values.help || !values.site) { console.log('Usage: npm run export-client -- --site <folder> [--trade <trade>] [--out <dir>] [--site-url https://client.com] [--allow-feature <id> --allow-reason TEXT] [--force]'); process.exit(values.help ? 0 : 1); }
+const { values } = parseArgs({ options: { site: { type: 'string' }, out: { type: 'string' }, 'site-url': { type: 'string' }, trade: { type: 'string' }, 'allow-feature': { type: 'string' }, 'allow-reason': { type: 'string' }, force: { type: 'boolean', default: false }, 'es-reviewed': { type: 'boolean', default: false }, 'sms-addon': { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' } } });
+if (values.help || !values.site) { console.log('Usage: npm run export-client -- --site <folder> [--trade <trade>] [--out <dir>] [--site-url https://client.com] [--allow-feature <id> --allow-reason TEXT] [--es-reviewed] [--force]'); process.exit(values.help ? 0 : 1); }
 const src = path.resolve(values.site);
 if (!fs.existsSync(path.join(src, 'index.html'))) { console.error(`✗ ${src} has no index.html`); process.exit(1); }
 let siteUrl = '';
@@ -61,8 +61,19 @@ for (const file of fs.readdirSync(out, { recursive: true }).filter((f) => f.ends
     const pageUrl = siteUrl + (file === 'index.html' ? '' : file.replace(/index\.html$/, ''));
     h = h.replace(/[ \t]*<link rel="canonical"[^>]*>\n?/g, '').replace(/[ \t]*<meta property="og:url"[^>]*>\n?/g, '');
     h = h.replace(/(<meta name="viewport"[^>]*>)/, `$1\n  <link rel="canonical" href="${pageUrl}">\n  <meta property="og:url" content="${pageUrl}">`);
+    // Relative URLs the client site kit writes (hreflang, JSON-LD url/item/@id on trade and /es/ pages) become absolute.
+    const abs = (v) => new URL(v, pageUrl).href;
+    const isRel = (v) => typeof v === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(v);
+    const absolutize = (o) => { if (Array.isArray(o)) return o.forEach(absolutize); if (!o || typeof o !== 'object') return; for (const k of Object.keys(o)) { if (['url', 'item', '@id'].includes(k) && isRel(o[k])) o[k] = abs(o[k]); else absolutize(o[k]); } };
+    h = h.replace(/(<link rel="alternate" hreflang="[^"]+" href=")([^"]*)(")/g, (m, a, href, c) => (isRel(href) ? a + abs(href) + c : m));
     h = h.replace(/(<script type="application\/ld\+json">)([\s\S]*?)(<\/script>)/g, (m, a, json, c) => {
-      try { const d = JSON.parse(json); if (d['@type'] && d['@type'] !== 'FAQPage' && d['@type'] !== 'Article') d.url = siteUrl; return a + JSON.stringify(d).replace(/</g, '\\u003c') + c; } catch { return m; }
+      try {
+        const d = JSON.parse(json);
+        const relUrl = isRel(d.url);
+        absolutize(d);
+        if (!relUrl && d['@type'] && !['FAQPage', 'Article', 'BreadcrumbList'].includes(d['@type'])) d.url = siteUrl;
+        return a + JSON.stringify(d).replace(/</g, '\\u003c') + c;
+      } catch { return m; }
     });
     changes.push(`${file}: canonical + og:url + JSON-LD url = ${pageUrl}`);
   }
@@ -93,6 +104,8 @@ for (const file of fs.readdirSync(out, { recursive: true }).filter((f) => /\.(ht
   }
 }
 if (!siteUrl) findings.push('no --site-url: canonical, JSON-LD url and sitemap.xml were not set');
+// The free /es/ pages are machine-assembled Spanish; a fluent human reviewer signs off before launch.
+if (fs.existsSync(path.join(out, 'es', 'index.html')) && !values['es-reviewed']) findings.push('es/: Spanish pages need a fluent human Spanish reviewer to sign off; pass --es-reviewed after that review');
 
 console.log(`Exported ${path.relative(process.cwd(), src) || src} -> ${out}`);
 changes.forEach((c) => console.log(`  ✓ ${c}`));

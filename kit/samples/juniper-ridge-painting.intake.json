@@ -1,7 +1,9 @@
 {
   "_sample": true,
   "_note": "Fictional sample client for testing the kit. Not a real business. 555-01xx phone and example.com email are reserved for fiction.",
-  "services": ["lead-engine"],
+  "services": [
+    "lead-engine"
+  ],
   "contact-name": "Sam Sample",
   "contact-role": "Owner",
   "contact-email": "owner@example.com",
@@ -29,5 +31,24 @@
   "logo_mode": "none",
   "photo_mode": "none",
   "colors": "#1f4e5f, #b45309",
-  "text_ok": true
+  "text_ok": true,
+  "services-list-es": [
+    "Pintura de interiores | Paredes, techos, puertas y molduras, con los muebles movidos y los pisos cubiertos.",
+    "Pintura de exteriores | Revestimiento, molduras y puertas, con raspado y imprimación donde haga falta.",
+    "Pintura de gabinetes | Gabinetes de cocina y baño, limpiados, lijados y pintados con pistola.",
+    "Tinte para terrazas y cercas | Limpieza y tinte para terrazas y cercas de madera."
+  ],
+  "hours-es": "De lunes a viernes, de 7 a. m. a 5 p. m.",
+  "city-pages": [
+    {
+      "city": "Golden",
+      "local": "Golden jobs for our crew are mostly older homes on the hillside streets west of downtown and newer townhomes near the edge of town. Many of the older houses still have original wood siding and trim, so exterior work starts with a close look at where paint has lifted along the bottom boards and around window sills. Afternoon wind off the foothills dries paint fast in summer, so we plan exterior coats for the morning and stop early on gusty days.\n\nInside, the typical Golden request is a living area with tall ceilings and stair walls that need a ladder plank, plus a kitchen or bath refresh. Houses built before 1978 get a lead-safe conversation before any sanding. Some neighborhoods have homeowner associations with approved color lists; when that applies, send us the list and we will match it rather than guess. Parking can be tight on the steeper streets, so we ask about a spot for the trailer when we book. We also check whether a deck or fence needs stain in the same visit, because the same sun that fades siding dries out bare wood quickly up here. If a room has old wallpaper under the paint, we tell you before quoting, since removal changes the schedule and the prep.",
+      "proof": "Last fall we repainted the exterior of a two-story house near the creek trail in Golden. The south wall had peeled down to bare wood in several spots. We scraped and primed those boards, replaced two rotted trim pieces the owner had already bought, and finished with two coats in the color the owner picked from the association list."
+    },
+    {
+      "city": "Arvada",
+      "local": "Arvada work for us is split between ranch houses from the middle of the last century in the older part of town and larger two-story homes in the northern subdivisions. The ranch houses often have brick on the front and painted siding on the sides and back, so a typical exterior job is trim, fascia, gutters, and garage doors rather than the whole house. Those homes may also carry several layers of old paint on the window frames, and we check the age of the house before any sanding.\n\nIn the newer northern neighborhoods the common interior request is a full repaint before a sale or after a move, with open stairwells and two-story entry walls. We bring the taller ladders and a plank for those. Several Arvada subdivisions have covenants about exterior colors and fence stain; if yours does, send the approved list and the request form, and we will wait for approval before we start. Clay soil in parts of town moves fences and decks, so we look at loose boards and nails before staining. Weekday mornings work best for most families we paint for here, since many people are out at work and the rooms can stay empty until the coats are dry.",
+      "proof": "This spring an Arvada family asked us to paint the main floor and stairwell of their two-story house before listing it. We patched nail holes from years of pictures, primed water stains on the ceiling, and painted walls and trim in a light neutral the family chose. The rooms were back in use by the end of the week."
+    }
+  ]
 }
