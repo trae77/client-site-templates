@@ -15,7 +15,7 @@ npm run kit -- kit/samples/juniper-ridge-painting.intake.json
 
 Output goes to `kit/out/<client-slug>/` (gitignored):
 
-- `site/`: the deployable static folder (index + privacy, `robots.txt` Disallow, `_headers` X-Robots-Tag, `<meta name="robots" content="noindex, nofollow">` on every page)
+- `site/`: the deployable static folder (index + privacy, the `/<trade>/` page and any city pages for library trades, the six `/es/` Spanish pages, `robots.txt` Disallow, `_headers` X-Robots-Tag, `<meta name="robots" content="noindex, nofollow">` on every page)
 - `GATE-REPORT.md` and `gate-results.json`: pass/fail and counts for each gate, with report paths
 - `kit-build.json`: plan, price cross-check, warnings. `facts.json`: the public facts used (no private fields)
 
@@ -32,7 +32,13 @@ A JSON file whose keys are the field names on the paid-client intake form (`/wor
 | `service-area` | yes | Comma list of cities; first one is the home city unless `city` is set |
 | `services-list` | yes | One service per line or array item: `Name \| short description \| price` |
 | `services` | no | Purchased TTA services, e.g. `["lead-engine"]`. Recorded in `kit-build.json` only; never shown on the site |
-| `trade` (or `gbp-category`) | no | Template choice (`node tools/mockup.mjs --list`); unknown falls back to generic-business |
+| `trade` (or `gbp-category`) | no | Template choice (`node tools/mockup.mjs --list`); unknown falls back to generic-business. One of the six library trades (roofing, handyman, fence, landscaping, painting, concrete, or an alias such as `roofer`, `fencing`, `lawn-care`, `house-painter`) also builds a trade page at `/<trade>/` |
+| `state` | no | Two-letter state; defaults to the `, CO` suffix of `city` |
+| `city-pages` | no | Library trades only. `[{ "city": "Golden", "local": "200+ words for this city only", "proof": "50+ words about a real job or owner-supplied review there" }]`. Builds `/<trade>/<city>/`. The kit refuses (exit 2) a city outside `service-area`, a short or placeholder slot, copy shared between cities, or more than 5 cities (warns above 3) |
+| `project-proof` | no | A real job or owner-supplied review for the trade page. Without it the section is left out |
+| `spanish` | no | `/es/` pages are built by default (included free). `false` turns them off, with a warning |
+| `services-list-es` | no | One Spanish line per `services-list` line, same order and format. Missing or a different count: the `/es/` pages show the English service names marked `lang="en"` (warning) |
+| `hours-es`, `faq-es` | no | Spanish hours line and `[{ "q", "a" }]` FAQ from the owner or a fluent translator |
 | `city` | no | e.g. `Lakewood, CO` |
 | `public-email` | no | Email button and footer |
 | `address` | no | Shown only if it is a real street address (not "service-area only, hide address") |
@@ -50,6 +56,9 @@ Private fields (`contact-*`, `legal-name`, `lead-email`, `approver`) are never p
 ## What runs
 
 1. **Build** with `tools/mockup.mjs` (facts only, `--no-claim`, `--no-track`, call bar), then `kit/lib/finish.mjs` turns it into a client preview: the owner's services verbatim (also in JSON-LD), no mockup, sample, or placeholder wording, no non-sending forms, one privacy link, a privacy page that matches how the site works, and `scroll-margin` so sticky headers don't cover anchor targets.
+   - **Trade page (#44).** For the six library trades, the kit reads `/workspace/ops/trade-page-library` (override `TTA_TRADE_LIBRARY`; the library is never copied into this public repo) and writes `/<trade>/` in the site's own chrome: the library's H1, lead, process steps, FAQ (visible FAQ and FAQPage JSON-LD built from the same list), contact intro, and schema type (`RoofingContractor`, `HousePainter`, or `HomeAndConstructionBusiness`), with every `{{TOKEN}}` filled from the intake. The owner's services replace the library's default list (also in the Service `hasOfferCatalog`). Library lines that are editor notes or that the copy check would flag (unsupplied claims such as warranties or licenses, `$` amounts, AI filler) are left out and listed in `kit-build.json`. `city-pages` add `/<trade>/<city>/` pages that follow the library's anti-doorway rules. The home page gets a nav link and a "More about our … work" button. Other trades (hvac, plumbing, …) get the home page only.
+   - **Spanish pages (#45).** Every build adds six `/es/` core pages from the Spanish page kit (`/workspace/ops/spanish-page-kit`, override `TTA_SPANISH_KIT`): `/es/` (Inicio), `/es/servicios/`, `/es/nosotros/`, `/es/preguntas-frecuentes/`, `/es/area-de-servicio/`, `/es/contacto/`. They use `lang="es"`, keep the business name in English (`<span lang="en">`), and reuse the kit's Spanish sentences word for word (checked by the tests), leaving out kit lines that make claims the owner did not supply (insurance, licenses, years in business). Reciprocal `hreflang` en/es/x-default is set where an English page is the true equivalent: home ↔ `/es/`, trade page ↔ `/es/servicios/`. Every page has an Español / English switch in the header (44px target, visible at 390px); the privacy page links to `/es/`. The closed mobile menu is `visibility: hidden` so its links are not focusable while invisible. `kit-build.json` and `GATE-REPORT.md` record that a fluent human Spanish reviewer must sign off before go-live.
+   - Cross-page links are ordinary links, so every page opens at the top; in-page anchors keep the `scroll-margin` for the sticky header. `prefers-reduced-motion` turns off smooth scrolling and transitions.
 2. **Serve** on `127.0.0.1` (a `/sitemap.xml` is generated for the gates).
 3. **Gates**, in order:
    1. Ship guard: `/workspace/ops/gates/ship-guard.sh <repo> <base>` (the base is `origin/main` if it shares history with HEAD, else `origin/base/templates-full`; override with `--base`)
@@ -69,7 +78,7 @@ The four locked monthly plans are Starter $199, Visibility $399, Lead Engine $59
 ## After the preview passes
 
 1. Send the owner the preview for review (host the `site/` folder on a TTA preview host, never the client's live domain).
-2. When they approve, `npm run export-client -- --site kit/out/<slug>/site --site-url https://<client-domain>` removes noindex, sets canonical/sitemap, and runs the pre-launch scan (it flags 555 numbers and example.com, so it only passes on real facts).
+2. When they approve, `npm run export-client -- --site kit/out/<slug>/site --trade <trade> --site-url https://<client-domain> --es-reviewed` removes noindex, sets canonical/sitemap, makes the relative hreflang and JSON-LD URLs absolute, and runs the pre-launch scan (it flags 555 numbers and example.com, so it only passes on real facts). Pass `--es-reviewed` only after a fluent human Spanish reviewer has signed off on `/es/`; without it the scan lists `/es/` as not ready. `GATE-REPORT.md` prints the exact command.
 3. Deploy per `docs/DEPLOY-CLOUDFLARE-PAGES.md` on the client's own account.
 
 Nothing in the kit deploys, sends, or charges anything.

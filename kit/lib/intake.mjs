@@ -4,6 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PLANS } from './plans.mjs';
+import { resolveTrade, TRADES } from './trades.mjs';
+import { checkCityPages } from './trade-pages.mjs';
 
 const HEX = /#[0-9a-f]{6}\b/gi;
 const SITE_SERVICES = new Set(['starter', 'visibility', 'lead-engine', 'growth']);
@@ -77,10 +79,33 @@ export function normalizeIntake(raw, { baseDir = process.cwd() } = {}) {
   const tagline = clean(raw.tagline || '');
   if (tagline.length > 90) errors.push('tagline must be 90 characters or fewer');
 
+  // Six-trade page library (#44): trade hub + owner-written city pages.
+  const tradeRaw = clean(raw.trade || raw['gbp-category'] || 'generic-business').toLowerCase().replace(/\s+/g, '-');
+  const libraryTrade = resolveTrade(raw.trade) || resolveTrade(raw['gbp-category']);
+  const state = clean(raw.state || (city.match(/,\s*([A-Z]{2})$/) || [])[1] || '').toUpperCase();
+  const cp = checkCityPages(raw['city-pages'], areas);
+  errors.push(...cp.errors); warnings.push(...cp.warnings);
+  if (cp.pages.length && !libraryTrade) errors.push(`city-pages need a trade from the page library (${Object.keys(TRADES).join(', ')}); got "${tradeRaw}"`);
+  const projectProof = String(raw['project-proof'] || '').trim();
+
+  // Spanish /es/ pages (#45): on by default; optional owner/translator-supplied Spanish copy.
+  const spanish = !(raw.spanish === false || /^(off|no|false)$/i.test(String(raw.spanish ?? '')));
+  if (!spanish) warnings.push('spanish: off; this site will be built without the free /es/ pages (record why in the job notes)');
+  let servicesEs = list(raw['services-list-es']).map((line) => {
+    const [n, d = '', p = ''] = line.split('|').map((x) => clean(x));
+    return { name: n, desc: d, price: pricesMode === 'show' ? p : '' };
+  }).filter((x) => x.name);
+  if (servicesEs.length && servicesEs.length !== services.length) { warnings.push(`services-list-es has ${servicesEs.length} lines but services-list has ${services.length}; Spanish lines ignored (give one per service, in the same order)`); servicesEs = []; }
+  else if (spanish && !servicesEs.length) warnings.push('services-list-es missing: the /es/ pages show service names in English (marked lang="en"). Add Spanish lines from the owner or a fluent translator.');
+  const faqEs = Array.isArray(raw['faq-es']) ? raw['faq-es'].filter((x) => x && clean(x.q) && clean(x.a)).map((x) => ({ q: clean(x.q), a: clean(x.a) })) : [];
+  const hoursEs = hours ? clean(raw['hours-es'] || '') : '';
+
   return {
     errors, warnings,
     facts: {
-      name, slug: slugify(name), trade: clean(raw.trade || raw['gbp-category'] || 'generic-business').toLowerCase().replace(/\s+/g, '-'),
+      name, slug: slugify(name), trade: libraryTrade ? TRADES[libraryTrade].mockup : tradeRaw,
+      libraryTrade, state, cityPages: cp.pages, projectProof,
+      spanish, servicesEs, faqEs, hoursEs,
       city, areas, phone, email, address, hours, services, pricesMode,
       primary: hexes[0] || '', accent: hexes[1] || '', tagline, faq, photos, formEndpoint,
       text: raw.text_ok === true,

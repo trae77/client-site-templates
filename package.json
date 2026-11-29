@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "kit": "node kit/client-site.mjs",
-    "test:kit": "node --test tests/kit.test.mjs",
+    "test:kit": "node --test tests/kit.test.mjs tests/kit-trades-es.test.mjs",
     "mockup": "node tools/mockup.mjs",
     "upgrade:init": "node upgrade/init.cjs",
     "upgrade": "node upgrade/server.cjs",
